@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Finance Tracker (Persistent Chat Edition)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        /* ตั้งค่าพื้นฐานและแอนิเมชันพื้นหลังเคลื่อนไหว */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            /* พื้นหลังเคลื่อนไหวแบบ ส้ม-ดำ (เปลวไฟ) */
+            background: linear-gradient(-45deg, #000000, #1a0900, #4a1a00, #2b0e00, #000000);
+            background-size: 400% 400%;
+            animation: gradientAnimation 12s ease infinite;
+            color: #ffffff;
+            overflow: hidden;
+        }
+
+        @keyframes gradientAnimation {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* อนุภาคประกายไฟลอยขึ้น */
+        .ember {
+            position: fixed;
+            bottom: -10px;
+            width: 6px;
+            height: 6px;
+            background: radial-gradient(circle, #ffcf6b, #ff7a00 60%, transparent);
+            border-radius: 50%;
+            box-shadow: 0 0 8px 2px rgba(255, 140, 0, 0.8);
+            pointer-events: none;
+            z-index: 0;
+            animation: emberRise linear infinite;
+            opacity: 0;
+        }
+
+        @keyframes emberRise {
+            0% {
+                transform: translateY(0) translateX(0) scale(1);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+            }
+            50% {
+                transform: translateY(-50vh) translateX(15px) scale(0.8);
+            }
+            100% {
+                transform: translateY(-105vh) translateX(-10px) scale(0.2);
+                opacity: 0;
+            }
+        }
+
+        /* เปลวไฟเรืองแสงด้านล่างจอ */
+        .fire-glow {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 160px;
+            background: radial-gradient(ellipse at bottom, rgba(255, 106, 0, 0.45), rgba(255, 60, 0, 0.15) 40%, transparent 75%);
+            pointer-events: none;
+            z-index: 0;
+            animation: flicker 3s ease-in-out infinite;
+        }
+
+        @keyframes flicker {
+            0%, 100% { opacity: 0.7; transform: scaleY(1); }
+            25% { opacity: 1; transform: scaleY(1.08); }
+            50% { opacity: 0.55; transform: scaleY(0.95); }
+            75% { opacity: 0.9; transform: scaleY(1.03); }
+        }
+
+        /* กล่องแอปพลิเคชัน */
+        .chat-container {
+            width: 100%;
+            max-width: 500px;
+            height: 85vh;
+            background: rgba(15, 15, 15, 0.85);
+            border: 2px solid #ff7a00;
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            backdrop-filter: blur(10px);
+            position: relative;
+            z-index: 1;
+            animation: containerPulse 3s ease-in-out infinite;
+        }
+
+        @keyframes containerPulse {
+            0%, 100% { box-shadow: 0 0 25px rgba(255, 122, 0, 0.3); }
+            50% { box-shadow: 0 0 40px rgba(255, 140, 0, 0.55); }
+        }
+
+        /* ส่วนหัวและปุ่มล้างข้อมูล */
+        .chat-header {
+            padding: 20px;
+            background: rgba(255, 122, 0, 0.1);
+            border-bottom: 1px solid rgba(255, 122, 0, 0.3);
+            border-top-left-radius: 14px;
+            border-top-right-radius: 14px;
+        }
+
+        .header-title-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-header h2 {
+            font-size: 1.4rem;
+            color: #ffb24d;
+            letter-spacing: 1px;
+            animation: titleFlame 2.2s ease-in-out infinite;
+        }
+
+        @keyframes titleFlame {
+            0%, 100% { text-shadow: 0 0 8px rgba(255, 178, 77, 0.5), 0 0 16px rgba(255, 90, 0, 0.3); }
+            50% { text-shadow: 0 0 14px rgba(255, 200, 100, 0.9), 0 0 26px rgba(255, 110, 0, 0.6); }
+        }
+
+        .clear-btn {
+            background: transparent;
+            border: 1px solid #ff7a00;
+            color: #ff7a00;
+            padding: 5px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.75rem;
+            font-weight: bold;
+            transition: all 0.2s;
+        }
+
+        .clear-btn:hover {
+            background: #ff7a00;
+            color: #fff;
+            box-shadow: 0 0 8px rgba(255, 122, 0, 0.6);
+        }
+
+        .chat-header p {
+            font-size: 0.8rem;
+            color: #888;
+            margin-top: 5px;
+        }
+
+        /* ส่วนแสดงข้อความการสนทนา */
+        .chat-box {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        /* ตกแต่ง Scrollbar */
+        .chat-box::-webkit-scrollbar {
+            width: 6px;
+        }
+        .chat-box::-webkit-scrollbar-thumb {
+            background-color: #ff7a00;
+            border-radius: 10px;
+        }
+
+        /* สไตล์ของข้อความ */
+        .message {
+            max-width: 80%;
+            padding: 12px 16px;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            line-height: 1.4;
+        }
+
+        .user-message {
+            background: #ff7a00;
+            color: #ffffff;
+            align-self: flex-end;
+            border-bottom-right-radius: 2px;
+            box-shadow: 0 4px 10px rgba(255, 122, 0, 0.3);
+        }
+
+        .ai-message {
+            background: #222222;
+            color: #e0e0e0;
+            align-self: flex-start;
+            border-bottom-left-radius: 2px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* ตารางสรุปในแชท */
+        .summary-card {
+            margin-top: 10px;
+            background: #111;
+            border: 1px solid #ff7a00;
+            border-radius: 8px;
+            padding: 10px;
+            width: 100%;
+        }
+
+        .summary-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+        .summary-row.total {
+            border-top: 1px dashed #ff7a00;
+            border-bottom: none;
+            font-weight: bold;
+            color: #ffb24d;
+            margin-top: 5px;
+            padding-top: 8px;
+        }
+
+        .excel-btn {
+            display: block;
+            width: 100%;
+            margin-top: 12px;
+            padding: 10px;
+            background: linear-gradient(135deg, #ff7a00, #cc5500);
+            border: none;
+            border-radius: 8px;
+            color: #fff;
+            font-weight: bold;
+            font-size: 0.85rem;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(255, 122, 0, 0.4);
+            transition: transform 0.15s, box-shadow 0.2s;
+        }
+
+        .excel-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 0 16px rgba(255, 140, 0, 0.7);
+        }
+
+        /* ส่วนฟอร์มส่งข้อมูล */
+        .input-area {
+            padding: 15px;
+            background: rgba(10, 10, 10, 0.9);
+            border-top: 1px solid rgba(255, 122, 0, 0.2);
+            display: flex;
+            gap: 10px;
+            border-bottom-left-radius: 14px;
+            border-bottom-right-radius: 14px;
+        }
+
+        .input-area input {
+            flex: 1;
+            padding: 12px;
+            background: #151515;
+            border: 1px solid #333;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 0.95rem;
+            outline: none;
+            transition: all 0.3s;
+        }
+
+        .input-area input:focus {
+            border-color: #ff7a00;
+            box-shadow: 0 0 8px rgba(255, 122, 0, 0.4);
+        }
+
+        .input-area button {
+            padding: 0 20px;
+            background: #ff7a00;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .input-area button:hover {
+            background: #cc5500;
+        }
+
+        /* ตัวจัดการวันที่ */
+        .input-area input[type="date"] {
+            flex: 0 0 auto;
+            width: 140px;
+            background: #151515;
+            border: 1px solid #333;
+            color: #fff;
+            padding: 10px;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .input-area input[type="date"]:focus {
+            border-color: #ff7a00;
+            box-shadow: 0 0 8px rgba(255, 122, 0, 0.4);
+        }
+
+        .date-info {
+            font-size: 0.85rem;
+            color: #ffb24d;
+            margin-top: 5px;
+            text-align: center;
+        }
+
+        /* แถบเลือกช่วงวันที่สำหรับขอสรุปรายรับ-รายจ่าย */
+        .range-summary-area {
+            padding: 10px 15px;
+            background: rgba(10, 10, 10, 0.7);
+            border-top: 1px solid rgba(255, 122, 0, 0.2);
+            border-bottom: 1px solid rgba(255, 122, 0, 0.2);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .range-summary-area label {
+            font-size: 0.75rem;
+            color: #ffb24d;
+            white-space: nowrap;
+        }
+
+        .range-summary-area input[type="date"] {
+            flex: 1 1 110px;
+            min-width: 110px;
+            background: #151515;
+            border: 1px solid #333;
+            color: #fff;
+            padding: 8px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+        }
+
+        .range-summary-area input[type="date"]:focus {
+            border-color: #ff7a00;
+            box-shadow: 0 0 8px rgba(255, 122, 0, 0.4);
+            outline: none;
+        }
+
+        .range-summary-area .range-arrow {
+            color: #888;
+            font-size: 0.8rem;
+        }
+
+        .range-summary-btn {
+            flex: 1 1 100%;
+            padding: 9px;
+            background: linear-gradient(135deg, #ff7a00, #cc5500);
+            border: none;
+            border-radius: 8px;
+            color: #fff;
+            font-weight: bold;
+            font-size: 0.8rem;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(255, 122, 0, 0.3);
+            transition: transform 0.15s, box-shadow 0.2s;
+        }
+
+        .range-summary-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 0 16px rgba(255, 140, 0, 0.7);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="fire-glow"></div>
+    <div id="emberContainer"></div>
+
+    <div class="chat-container">
+        <div class="chat-header">
+            <div class="header-title-container">
+                <h2>AI FINANCE ASSISTANT</h2>
+                <button class="clear-btn" onclick="clearAllData()">ล้างประวัติ</button>
+            </div>
+            <p>พิมพ์บันทึกรายรับ-รายจ่าย หรือพิมพ์ "ขอสรุปรายได้-ค่าใช้จ่าย"</p>
+        </div>
+
+        <div class="range-summary-area">
+            <label for="rangeStart">จากวันที่</label>
+            <input type="date" id="rangeStart" title="วันที่เริ่มต้น">
+            <span class="range-arrow">ถึง</span>
+            <input type="date" id="rangeEnd" title="วันที่สิ้นสุด">
+            <button class="range-summary-btn" onclick="requestRangeSummary()">📊 ดูสรุปช่วงวันที่ที่เลือก</button>
+        </div>
+        
+        <div class="chat-box" id="chatBox">
+            <div class="message ai-message" id="defaultWelcome">
+                สวัสดีครับ! ผมคือ AI บันทึกบัญชีของคุณ พิมพ์บอกผมได้เลย เช่น "เงินเดือนออก 30000 บาท" หรือ "ค่าส้มตำ 120 บาท" ครับ
+            </div>
+        </div>
+
+        <div class="input-area">
+            <input type="date" id="recordDate" title="เลือกวันที่ (ถ้าไม่เลือกจะใช้วันนี้)">
+            <input type="text" id="userInput" placeholder='พิมพ์ข้อความ... เช่น "ขอสรุปรายได้-ค่าใช้จ่าย วันที่ 1/7/2569 ถึง 15/7/2569"' onkeypress="handleKeyPress(event)">
+            <button onclick="sendMessage()">ส่ง</button>
+        </div>
+    </div>
+
+    <script>
+        // สร้างอนุภาคประกายไฟลอยขึ้นแบบสุ่ม
+        function spawnEmber() {
+            const container = document.getElementById('emberContainer');
+            const ember = document.createElement('div');
+            ember.className = 'ember';
+            const left = Math.random() * 100;
+            const duration = 4 + Math.random() * 5;
+            const size = 3 + Math.random() * 5;
+            ember.style.left = left + 'vw';
+            ember.style.width = size + 'px';
+            ember.style.height = size + 'px';
+            ember.style.animationDuration = duration + 's';
+            container.appendChild(ember);
+            setTimeout(() => ember.remove(), duration * 1000);
+        }
+        setInterval(spawnEmber, 350);
+
+        // โหลดข้อมูลจาก LocalStorage
+        let financeData = JSON.parse(localStorage.getItem('ai_finance_data')) || [];
+        let chatHistory = JSON.parse(localStorage.getItem('ai_chat_history')) || [];
+
+        // ตั้งค่าวันที่ปัจจุบันเป็นค่าเริ่มต้นในฟิลด์วันที่
+        function initializeDateInput() {
+            const today = new Date();
+            const yyyy = today.getFullYear();
+            const mm = String(today.getMonth() + 1).padStart(2, '0');
+            const dd = String(today.getDate()).padStart(2, '0');
+            const isoToday = `${yyyy}-${mm}-${dd}`;
+            document.getElementById('recordDate').value = isoToday;
+            document.getElementById('rangeStart').value = isoToday;
+            document.getElementById('rangeEnd').value = isoToday;
+        }
+
+        // เมื่อหน้าเว็บโหลดเสร็จ ให้ดึงประวัติแชทเก่ามาแสดงทันที
+        window.onload = function() {
+            initializeDateInput();
+            if (chatHistory.length > 0) {
+                // ล้างข้อความต้อนรับเริ่มต้นออก เพื่อเอาประวัติจริงที่เคยคุยมาแสดง
+                document.getElementById('chatBox').innerHTML = '';
+                chatHistory.forEach(msg => {
+                    appendMessage(msg.content, msg.className, false); // false = ไม่เซฟซ้ำตอนโหลดใหม่
+                });
+            }
+        };
+
+        // ฟังก์ชันจัดการการกดปุ่ม Enter
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        // ฟังก์ชันหลักในการส่งและประมวลผลข้อความ
+        function sendMessage() {
+            const inputEl = document.getElementById('userInput');
+            const messageText = inputEl.value.trim();
+            if (!messageText) return;
+
+            // แสดงข้อความของผู้ใช้ในหน้าต่างแชท และบันทึกลงคลัง
+            appendMessage(messageText, 'user-message', true);
+            inputEl.value = '';
+
+            // AI ประมวลผลคำตอบ
+            setTimeout(() => {
+                const aiResponse = parseAIInput(messageText);
+                appendMessage(aiResponse, 'ai-message', true);
+            }, 500);
+        }
+
+        // ฟังก์ชันเพิ่ม Element ข้อความลงในหน้าต่างแชท และจัดการการเซฟลงเครื่อง
+        function appendMessage(htmlContent, className, shouldSave = true) {
+            const chatBox = document.getElementById('chatBox');
+            
+            // ถ้านี่เป็นข้อความแรกที่คุย ให้ซ่อน Default Welcome ข้อความเริ่มต้นออกไปก่อน
+            const defWelcome = document.getElementById('defaultWelcome');
+            if (defWelcome) defWelcome.remove();
+
+            const msgDiv = document.createElement('div');
+            msgDiv.className = `message ${className}`;
+            msgDiv.innerHTML = htmlContent;
+            chatBox.appendChild(msgDiv);
+            chatBox.scrollTop = chatBox.scrollHeight; // เลื่อนแชทลงมาล่างสุด
+
+            // เซฟประวัติข้อความลงฐานข้อมูลของเบราว์เซอร์
+            if (shouldSave) {
+                chatHistory.push({ content: htmlContent, className: className });
+                localStorage.setItem('ai_chat_history', JSON.stringify(chatHistory));
+            }
+        }
+
+        // ระบบจำลอง AI ประมวลผลภาษา (Natural Language Processing)
+        function parseAIInput(text) {
+            const todayStr = new Date().toLocaleDateString('th-TH');
+
+            if (text.includes("ขอสรุปรายได้-ค่าใช้จ่าย") || text.includes("ขอสรุปรายรับรายจ่าย") || text.includes("สรุปยอด")) {
+                return generateSummaryFromText(text);
+            }
+
+            const moneyMatch = text.match(/\d+(\.\d+)?/);
+            if (!moneyMatch) {
+                return "ขออภัยครับ ฉันไม่พบจำนวนเงินในข้อความของคุณ กรุณาระบุจำนวนเงินเป็นตัวเลขด้วยครับ (เช่น 'ซื้อชานม 60 บาท')";
+            }
+            const amount = parseFloat(moneyMatch[0]);
+
+            let type = 'expense'; 
+            let typeLabel = '🔴 รายจ่าย';
+            const incomeKeywords = ['รายได้', 'เงินเดือน', 'รับเงิน', 'ได้เงิน', 'ขายของได้', 'ถูกหวย', 'โบนัส'];
+            
+            for (let word of incomeKeywords) {
+                if (text.includes(word)) {
+                    type = 'income';
+                    typeLabel = '🟢 รายรับ';
+                    break;
+                }
+            }
+
+            let category = 'ทั่วไป';
+            if (text.includes('ข้าว') || text.includes('กิน') || text.includes('อาหาร') || text.includes('น้ำ') || text.includes('ชา')) category = 'อาหารและเครื่องดื่ม';
+            else if (text.includes('รถ') || text.includes('เดินทาง') || text.includes('น้ำมัน') || text.includes('แท็กซี่')) category = 'การเดินทาง';
+            else if (text.includes('เสื้อ') || text.includes('ช้อป') || text.includes('ซื้อของ')) category = 'ช้อปปิ้ง';
+            else if (text.includes('ห้อง') || text.includes('บ้าน') || text.includes('ไฟ') || text.includes('เน็ต')) category = 'ที่อยู่อาศัย';
+            else if (type === 'income') category = 'รายได้หลัก/เสริม';
+
+            const newRecord = {
+                timestamp: new Date().getTime(),
+                dateString: todayStr,
+                text: text,
+                type: type,
+                amount: amount,
+                category: category
+            };
+
+            financeData.push(newRecord);
+            localStorage.setItem('ai_finance_data', JSON.stringify(financeData));
+
+            return `🤖 <b>AI บันทึกสำเร็จ!</b><br>
+                    -----------------------------<br>
+                    ประเภท: ${typeLabel}<br>
+                    หมวดหมู่: ${category}<br>
+                    จำนวนเงิน: <b>${amount.toLocaleString()} บาท</b>`;
+        }
+
+        // ---------- ระบบสรุปรายได้-ค่าใช้จ่ายแบบกำหนดช่วงวันที่ได้ ----------
+
+        // แปลงข้อความวันที่ เช่น "1/7/2569", "26/6/69", "1-7-2026" ให้เป็น timestamp
+        // รองรับทั้งปี ค.ศ. และ พ.ศ. (ปีย่อ 2 หลักจะถือเป็น พ.ศ. เช่น 69 -> 2569)
+        function parseDateStringToTimestamp(dateStr, endOfDay = false) {
+            const parts = dateStr.split(/[\/\-]/).map(p => parseInt(p, 10));
+            if (parts.length !== 3 || parts.some(isNaN)) return null;
+            let [d, m, y] = parts;
+            if (y < 100) y += 2500;      // ปีย่อ 2 หลัก ถือเป็น พ.ศ.
+            if (y > 2400) y -= 543;      // แปลง พ.ศ. เป็น ค.ศ.
+            const dt = endOfDay
+                ? new Date(y, m - 1, d, 23, 59, 59, 999)
+                : new Date(y, m - 1, d, 0, 0, 0, 0);
+            if (isNaN(dt.getTime())) return null;
+            return dt.getTime();
+        }
+
+        // ดึงวันที่ทั้งหมดที่พบในข้อความ (รูปแบบ D/M/YYYY หรือ D-M-YYYY)
+        function extractDatesFromText(text) {
+            const matches = text.match(/\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}/g);
+            return matches || [];
+        }
+
+        // วิเคราะห์ข้อความคำขอสรุป แล้วเรียกสรุปตามช่วงวันที่ที่ระบุ (หรือวันนี้ ถ้าไม่ได้ระบุ)
+        function generateSummaryFromText(text) {
+            const dates = extractDatesFromText(text);
+
+            if (dates.length >= 2) {
+                const startTime = parseDateStringToTimestamp(dates[0], false);
+                const endTime = parseDateStringToTimestamp(dates[1], true);
+                if (startTime === null || endTime === null) {
+                    return `🤖 ขออภัยครับ ไม่สามารถอ่านวันที่ที่ระบุได้ กรุณาระบุในรูปแบบ วัน/เดือน/ปี เช่น "ขอสรุปรายได้-ค่าใช้จ่าย ตั้งแต่ 1/7/2569 ถึง 15/7/2569"`;
+                }
+                if (startTime > endTime) {
+                    return `🤖 วันที่เริ่มต้นต้องมาก่อนวันที่สิ้นสุดนะครับ`;
+                }
+                const label = `${new Date(startTime).toLocaleDateString('th-TH')} - ${new Date(endTime).toLocaleDateString('th-TH')}`;
+                return generateSummary(startTime, endTime, label);
+            }
+
+            if (dates.length === 1) {
+                const startTime = parseDateStringToTimestamp(dates[0], false);
+                const endTime = parseDateStringToTimestamp(dates[0], true);
+                if (startTime === null) {
+                    return `🤖 ขออภัยครับ ไม่สามารถอ่านวันที่ที่ระบุได้ กรุณาระบุในรูปแบบ วัน/เดือน/ปี เช่น "ขอสรุปรายได้-ค่าใช้จ่าย วันที่ 1/7/2569"`;
+                }
+                const label = `วันที่ ${new Date(startTime).toLocaleDateString('th-TH')}`;
+                return generateSummary(startTime, endTime, label);
+            }
+
+            // ไม่ระบุวันที่มา -> สรุปของวันนี้ตามเดิม
+            return generateTodaySummary();
+        }
+
+        // ฟังก์ชันแกนกลาง: สรุปรายการทั้งหมดที่อยู่ในช่วงเวลา [startTime, endTime]
+        function generateSummary(startTime, endTime, label) {
+            const records = financeData
+                .filter(item => item.timestamp >= startTime && item.timestamp <= endTime)
+                .sort((a, b) => a.timestamp - b.timestamp);
+
+            if (records.length === 0) {
+                return `🤖 <b>สรุปรายได้-ค่าใช้จ่าย</b><br>📅 ${label}<br>ไม่พบข้อมูลบันทึกในช่วงวันที่นี้ครับ`;
+            }
+
+            let totalIncome = 0;
+            let totalExpense = 0;
+            let listHtml = '';
+            const isMultiDay = records.some(r => r.dateString !== records[0].dateString);
+
+            records.forEach(item => {
+                const rowLabel = isMultiDay ? `${item.category} (${item.dateString})` : item.category;
+                if (item.type === 'income') {
+                    totalIncome += item.amount;
+                    listHtml += `<div class="summary-row"><span>${rowLabel} (รับ)</span><span style="color:#00ff66">+${item.amount.toLocaleString()}</span></div>`;
+                } else {
+                    totalExpense += item.amount;
+                    listHtml += `<div class="summary-row"><span>${rowLabel} (จ่าย)</span><span style="color:#ffb24d">-${item.amount.toLocaleString()}</span></div>`;
+                }
+            });
+
+            let balance = totalIncome - totalExpense;
+            let balanceColor = balance >= 0 ? '#00ff66' : '#ffb24d';
+
+            // เก็บข้อมูลสรุปไว้ใช้ตอนกดปุ่มดาวน์โหลด Excel
+            lastSummaryExport = { todayStr: label, records, totalIncome, totalExpense, balance };
+
+            return `🤖 <b>สรุปรายได้-ค่าใช้จ่าย</b><br>
+                    📅 ${label} (${records.length} รายการ)
+                    <div class="summary-card">
+                        ${listHtml}
+                        <div class="summary-row total"><span>รวมรายรับ:</span><span style="color:#00ff66">${totalIncome.toLocaleString()} บาท</span></div>
+                        <div class="summary-row total" style="border-top:none;"><span>รวมรายจ่าย:</span><span style="color:#ffb24d">${totalExpense.toLocaleString()} บาท</span></div>
+                        <div class="summary-row total" style="border-top:1px solid #fff;"><span>คงเหลือสุทธิ:</span><span style="color:${balanceColor}">${balance.toLocaleString()} บาท</span></div>
+                        <button class="excel-btn" onclick="exportSummaryToExcel()">📊 ดาวน์โหลดเป็น Excel</button>
+                    </div>`;
+        }
+
+        // ฟังก์ชันสร้างการแสดงผลสรุปเฉพาะ "วันปัจจุบัน" (ใช้เมื่อไม่ได้ระบุวันที่มา)
+        function generateTodaySummary() {
+            const today = new Date();
+            const startTime = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0).getTime();
+            const endTime = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999).getTime();
+            const label = `วันที่ ${today.toLocaleDateString('th-TH')}`;
+            return generateSummary(startTime, endTime, label);
+        }
+
+        // ฟังก์ชันเรียกใช้เมื่อกดปุ่ม "ดูสรุปช่วงวันที่ที่เลือก" จากตัวเลือกวันที่ด้านบน
+        function requestRangeSummary() {
+            const startVal = document.getElementById('rangeStart').value; // 'YYYY-MM-DD'
+            const endVal = document.getElementById('rangeEnd').value;
+
+            if (!startVal || !endVal) {
+                appendMessage('🤖 กรุณาเลือกวันที่เริ่มต้นและวันที่สิ้นสุดก่อนครับ', 'ai-message', true);
+                return;
+            }
+
+            const startTime = new Date(startVal + 'T00:00:00').getTime();
+            const endTime = new Date(endVal + 'T23:59:59.999').getTime();
+
+            if (startTime > endTime) {
+                appendMessage('🤖 วันที่เริ่มต้นต้องมาก่อนวันที่สิ้นสุดนะครับ', 'ai-message', true);
+                return;
+            }
+
+            const startLabel = new Date(startTime).toLocaleDateString('th-TH');
+            const endLabel = new Date(endTime).toLocaleDateString('th-TH');
+            const requestText = startVal === endVal
+                ? `ขอสรุปรายได้-ค่าใช้จ่าย วันที่ ${startLabel}`
+                : `ขอสรุปรายได้-ค่าใช้จ่าย ตั้งแต่ ${startLabel} ถึง ${endLabel}`;
+            appendMessage(requestText, 'user-message', true);
+
+            const label = startVal === endVal ? `วันที่ ${startLabel}` : `${startLabel} - ${endLabel}`;
+            setTimeout(() => {
+                appendMessage(generateSummary(startTime, endTime, label), 'ai-message', true);
+            }, 400);
+        }
+
+        // ฟังก์ชันสร้างไฟล์ Excel (.xlsx) จากข้อมูลสรุปล่าสุดและดาวน์โหลดให้ผู้ใช้
+        let lastSummaryExport = null;
+        function exportSummaryToExcel() {
+            if (!lastSummaryExport) {
+                alert('ไม่มีข้อมูลสรุปให้ดาวน์โหลดครับ');
+                return;
+            }
+            const { todayStr, records, totalIncome, totalExpense, balance } = lastSummaryExport;
+
+            // เตรียมข้อมูลแถวรายการ
+            const rows = records.map(item => ({
+                'วันที่': item.dateString,
+                'ประเภท': item.type === 'income' ? 'รายรับ' : 'รายจ่าย',
+                'หมวดหมู่': item.category,
+                'รายละเอียด': item.text,
+                'จำนวนเงิน (บาท)': item.amount
+            }));
+
+            // แถวสรุปท้ายตาราง
+            rows.push({});
+            rows.push({ 'วันที่': '', 'ประเภท': '', 'หมวดหมู่': '', 'รายละเอียด': 'รวมรายรับ', 'จำนวนเงิน (บาท)': totalIncome });
+            rows.push({ 'วันที่': '', 'ประเภท': '', 'หมวดหมู่': '', 'รายละเอียด': 'รวมรายจ่าย', 'จำนวนเงิน (บาท)': totalExpense });
+            rows.push({ 'วันที่': '', 'ประเภท': '', 'หมวดหมู่': '', 'รายละเอียด': 'คงเหลือสุทธิ', 'จำนวนเงิน (บาท)': balance });
+
+            const worksheet = XLSX.utils.json_to_sheet(rows);
+            worksheet['!cols'] = [{ wch: 14 }, { wch: 10 }, { wch: 18 }, { wch: 30 }, { wch: 16 }];
+
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'สรุปรายวัน');
+
+            const fileName = `สรุปรายรับรายจ่าย_${todayStr.replace(/\//g, '-')}.xlsx`;
+            XLSX.writeFile(workbook, fileName);
+        }
+
+        // ฟังก์ชันล้างข้อมูลทั้งหมดเมื่อผู้ใช้กดปุ่ม
+        function clearAllData() {
+            if (confirm("คุณต้องการล้างประวัติการคุยและข้อมูลการเงินทั้งหมดใช่หรือไม่? (ข้อมูลจะหายถาวร)")) {
+                localStorage.removeItem('ai_finance_data');
+                localStorage.removeItem('ai_chat_history');
+                financeData = [];
+                chatHistory = [];
+                
+                // รีเซ็ตหน้าจอแชทกลับไปเป็นค่าเริ่มต้น
+                document.getElementById('chatBox').innerHTML = `
+                    <div class="message ai-message" id="defaultWelcome">
+                        ระบบถูกรีเซ็ตแล้วครับ พิมพ์บอกผมได้เลย เช่น "เงินเดือนออก 30000 บาท" หรือ "ค่าส้มตำ 120 บาท" ครับ
+                    </div>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>

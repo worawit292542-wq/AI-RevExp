@@ -1,0 +1,8 @@
+#:schema node_modules/wrangler/config-schema.json
+name = "todo-team-app"
+pages_build_output_dir = "."
+
+[[d1_databases]]
+binding = "DB"
+database_name = "todo-db"
+database_id = "TODO_DB_ID_REPLACE_ME" # จะเปิดให้ผู้ใช้นำ ID ที่ได้จาก Cloudflare มาใส่ตอน deploy
